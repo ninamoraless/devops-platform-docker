@@ -1,0 +1,97 @@
+services:
+ 
+  postgres:
+    image: postgres:17
+    container_name: postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - plataforma
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+ 
+  openproject:
+    image: openproject/openproject:16
+    container_name: openproject
+    environment:
+      OPENPROJECT_SECRET_KEY_BASE: ${OP_SECRET_KEY_BASE}
+      OPENPROJECT_HOST__NAME: ${OP_HOST_NAME}
+      OPENPROJECT_HTTPS: "false"
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    volumes:
+      - openproject_data:/var/openproject/assets
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - plataforma
+ 
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    environment:
+      N8N_HOST: ${N8N_HOST}
+      N8N_PORT: 5678
+      N8N_SECURE_COOKIE: "false"
+      N8N_EDITOR_BASE_URL: ${N8N_EDITOR_BASE_URL}
+      WEBHOOK_URL: ${N8N_EDITOR_BASE_URL}
+      GENERIC_TIMEZONE: America/Costa_Rica 
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: ${N8N_DB}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - plataforma
+ 
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - postgres
+    networks:
+      - plataforma
+ 
+  nginx:
+    image: nginx:alpine
+    container_name: nginx
+    ports:
+      - "8080:8080"
+      - "5678:5678"
+      - "3000:3000"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - openproject
+      - n8n
+      - grafana
+    networks:
+      - plataforma
+ 
+volumes:
+  postgres_data:
+  openproject_data:
+  n8n_data:
+  grafana_data:
+ 
+networks:
+  plataforma:
+    driver: bridge
